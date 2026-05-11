@@ -23,5 +23,6 @@ htmlcov/
 .DS_Store
 Thumbs.db
 
-# Project specific
+# Secrets
 *.env
+

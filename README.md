@@ -1,43 +1,61 @@
-# Self_discovery — 星际云图
+# Self_discovery — Star Cloud
 
-> **感知自我灵魂，寻找同路者。** 一个以 AI 向量匹配为引擎、以星际宇宙为隐喻的深度社交平台原型。
+> **Know your soul. Find your people.** A social platform prototype that turns personal behavior into interstellar coordinates, powered by an AI vector matching engine.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 ---
 
-## 这是什么？
+## What Is This?
 
-Self_discovery 是一个理念驱动的社交平台原型。它的表面是"志同道合的交友"，底层是一套**通用 AI 向量匹配引擎**。
+Self_discovery is a social platform prototype that **converts personal behavior into star coordinates**.
 
-核心理念：
-- **你不看脸，看灵魂坐标** — 用高维向量（灵向量）刻画每个用户的价值观、兴趣、性格和行为
-- **向量距离 = 灵魂契合度** — 匹配度越高的用户，在星际云图中距离越近
-- **行为即坐标** — 你的一切表达都在塑造你的灵向量，它随着你的成长而演化
+### How It Works
+
+```
+Everything you do (comments, likes, articles, browsing...)
+        ↓
+    AI long-term memory continuously accumulates
+        ↓
+    Converted into a high-dimensional vector → your planet ignites
+        ↓
+    Your planet appears in the Star Cloud
+        ↓
+    Interact with other planets: browse, like, star-traces (comments), star-chats (DMs)
+```
+
+**Your planet is the projection of your soul.** Every article you publish, every discussion you join, every like you give, even how long you stay on a page — every action shapes your vector, and your vector determines where you sit in the Star Cloud. The closer someone is to you in values, interests, and personality, the nearer their planet appears.
+
+> **Note: This is a concept demo.** This project presents a vision for a new form of social networking in the AI era — one where your behaviors become your coordinates. Because the system requires large-scale personal behavioral data to function fully, it would be best implemented by major platforms (X, Bilibili, WeChat, etc.) or large-model providers as an opt-in feature or plugin, **with explicit user authorization** or by allowing users to import their own behavioral data directly.
+
+Core ideas:
+- **Behavior is your coordinate** — Every action (comments, likes, articles, browsing history) continuously reshapes your Spirit Vector
+- **Vector distance = soul resonance** — The higher the match between two people, the closer their planets naturally gravitate
+- **No faces, no gender labels** — External identity markers are stripped away. You are defined solely by your position in vector space
 
 ---
 
-## 项目结构
+## Project Structure
 
 ```
 Self_discovery/
-├── engine/                    # Python 核心引擎
-│   ├── models.py              # 数据模型：SpiritVector(128维), User, PlanetState
-│   ├── mbti_data.py           # MBTI 题库（60题，@PLACEHOLDER 可替换为定制测试）
-│   ├── mbti_mapping.py        # MBTI 答案 → 灵向量映射
-│   ├── vector.py              # 向量操作：创建、归一化、滑动更新
-│   └── similarity.py          # 余弦相似度、最近邻搜索、PCA 二维投影
-├── tests/                     # 单元测试（pytest）
+├── engine/                    # Python core engine
+│   ├── models.py              # Data models: SpiritVector (128-dim), User, PlanetState
+│   ├── mbti_data.py           # MBTI question bank (60 questions, @PLACEHOLDER, replaceable)
+│   ├── mbti_mapping.py        # MBTI answers → Spirit Vector mapping
+│   ├── vector.py              # Vector operations: create, normalize, moving-average update
+│   └── similarity.py          # Cosine similarity, nearest-neighbor search, PCA 2D projection
+├── tests/                     # Unit tests (pytest)
 │   ├── test_models.py
 │   ├── test_mbti_data.py
 │   ├── test_mbti_mapping.py
 │   ├── test_vector.py
 │   └── test_similarity.py
 ├── web/
-│   └── index.html             # 3D 星际云图前端（Three.js）
+│   └── index.html             # 3D Star Cloud frontend (Three.js)
 ├── docs/
-│   ├── project-brief.md       # 完整项目理念文档
-│   └── superpowers/           # 各阶段设计规范 & 实施计划
+│   ├── project-brief.md       # Full project vision document
+│   └── superpowers/           # Phase-by-phase design specs & implementation plans
 ├── .gitignore
 ├── LICENSE
 └── README.md
@@ -45,34 +63,34 @@ Self_discovery/
 
 ---
 
-## 技术栈
+## Tech Stack
 
-| 层 | 技术 |
-|---|------|
-| **AI 向量引擎** | Python, NumPy, PCA/SVD, 余弦相似度 |
-| **前端可视化** | Three.js (CDN), WebGL, 3D 粒子系统 |
-| **测试** | pytest |
+| Layer | Technology |
+|-------|-------------|
+| **AI Vector Engine** | Python, NumPy, PCA/SVD, Cosine Similarity |
+| **Frontend Visualization** | Three.js (CDN), WebGL, 3D Particle System |
+| **Testing** | pytest |
 
 ---
 
-## 快速开始
+## Quick Start
 
-### 1. 运行测试
+### 1. Run Tests
 
 ```bash
-# 安装依赖
+# Install dependencies
 pip install numpy pytest
 
-# 运行全部测试
+# Run all tests
 cd Self_discovery
 python -m pytest tests/ -v
 ```
 
-### 2. 启动前端
+### 2. Launch the Frontend
 
-直接用浏览器打开 `web/index.html` 即可看到 3D 星际云图。
+Open `web/index.html` in your browser to explore the 3D Star Cloud.
 
-### 3. 使用引擎
+### 3. Use the Engine
 
 ```python
 from engine.models import SpiritVector, User
@@ -80,102 +98,101 @@ from engine.mbti_mapping import mbti_answers_to_vector
 from engine.similarity import find_nearest_neighbors, compute_2d_coordinates
 from engine.vector import update_vector
 
-# 从 MBTI 测试答案创建灵向量
+# Create a Spirit Vector from MBTI test answers
 sv = mbti_answers_to_vector(answers)
 
-# 找最相似的用户
+# Find the most similar users
 neighbors = find_nearest_neighbors(target_user, all_users, k=10)
 
-# 计算 2D 坐标用于可视化
+# Compute 2D coordinates for visualization
 coords = compute_2d_coordinates(all_users)
 ```
 
 ---
 
-## 核心概念
+## Core Concepts
 
-### 🧬 灵向量（Spirit Vector）
+### 🧬 Spirit Vector
 
-128 维向量，由四个区段组成：
+A 128-dimensional vector divided into four segments:
 
-| 维度 | 索引范围 | 内容 |
-|------|---------|------|
-| **价值观** | 0-31 | 世界观、人生观、道德观 |
-| **技能/知识** | 32-63 | 专业背景、擅长领域 |
-| **兴趣偏好** | 64-95 | 爱好、内容消费习惯 |
-| **性格/行为** | 96-127 | MBTI、沟通风格、决策方式 |
+| Dimension | Index Range | Content |
+|-----------|-------------|---------|
+| **Values** | 0-31 | Worldview, life philosophy, moral compass |
+| **Skills / Knowledge** | 32-63 | Professional background, areas of expertise |
+| **Interests** | 64-95 | Hobbies, content consumption habits |
+| **Personality / Behavior** | 96-127 | MBTI, communication style, decision-making patterns |
 
-- **初始基准**：通过心理测试（当前用 MBTI 占位，已标记 `@PLACEHOLDER`）生成
-- **动态演化**：用户行为持续更新（指数移动平均，默认权重 0.1）
-- **可替换**：MBTI 相关代码集中封装，方便替换为定制测试
+- **Initial baseline**: Generated via a psychological test (currently using MBTI as a placeholder, annotated `@PLACEHOLDER`)
+- **Dynamic evolution**: Continuously updated by user behavior (exponential moving average, default weight 0.1)
+- **Replaceable**: MBTI logic is isolated and annotated, making it straightforward to swap in a custom test
 
-### 🌌 星际云图（Star Cloud）
+### 🌌 Star Cloud
 
-- 每个用户是一颗**星球**
-- 向量匹配度越高 → 星球距离越近
-- 两种视角：**全局俯瞰**（PCA 二维投影）+ **第一人称漫游**（WASD 探索）
-- **不标注性别** — 完全隐去外在标签
+- Every user is a **planet**
+- Higher vector match → planets appear closer together
+- Two view modes: **Global overview** (PCA 2D projection) + **First-person exploration** (WASD navigation)
+- **No gender labels** — all surface-level identity markers are hidden
 
-### 🚪 星际之门（Star Gate）
+### 🚪 Star Gate
 
-三种隐私模式：
-- **开放**：任何人可进入浏览
-- **关闭**：完全不可见（暗星）
-- **问答之门**：访客回答球主设定的问题，球主审阅后手动开放
+Three privacy modes:
+- **Open**: Anyone can enter and browse
+- **Closed**: Completely invisible (dark star)
+- **Question Gate**: Visitors must answer questions set by the planet owner, who reviews and manually grants access
 
-### 🪐 星球进化
+### 🪐 Planet Evolution
 
-- **生长**：内容积累 → 体积增长（有上限）
-- **进化**：达到临界值 → 变色 + 坍缩重生 → 新周期
-- **目标**：激励持续创作，而非一次性填充后沉寂
-
----
-
-## 开发阶段
-
-| 阶段 | 内容 | 状态 |
-|------|------|------|
-| Phase 1 | 核心引擎：灵向量模型、MBTI 映射、相似度计算、PCA 投影 | ✅ 完成 |
-| Phase 2 | 星际云图：3D 可视化、星球系统、全局/第一人称视角 | ✅ 完成 |
-| Phase 3 | 内容层：用户星球中的文章、观点、话题讨论 | ✅ 完成 |
-| Phase 4 | 交互层：点赞、星痕（评论）、星际对话、银河广场 | ✅ 完成 |
+- **Growth**: Content accumulation → planet expands in volume (capped)
+- **Evolution**: Reaching threshold → color shift + collapse into a smaller form + new cycle begins
+- **Goal**: Encourage continuous creation, not a one-time content dump followed by silence
 
 ---
 
-## 贡献指南
+## Development Phases
 
-欢迎任何形式的贡献！无论是新功能、文档改进、Bug 修复，还是新的想法。
-
-1. Fork 本项目
-2. 创建你的特性分支 (`git checkout -b feature/amazing-idea`)
-3. 确保测试通过 (`python -m pytest tests/ -v`)
-4. 提交你的改动 (`git commit -m 'feat: add amazing idea'`)
-5. 推送到分支 (`git push origin feature/amazing-idea`)
-6. 发起 Pull Request
-
-### 提交规范
-
-本项目使用 [Conventional Commits](https://www.conventionalcommits.org/)：
-- `feat:` 新功能
-- `fix:` 修复
-- `docs:` 文档
-- `refactor:` 重构
-- `test:` 测试
-- `chore:` 杂项
+| Phase | Scope | Status |
+|-------|-------|--------|
+| Phase 1 | Core Engine: Spirit Vector model, MBTI mapping, similarity computation, PCA projection | ✅ Complete |
+| Phase 2 | Star Cloud: 3D visualization, planet system, global / first-person views | ✅ Complete |
+| Phase 3 | Content Layer: articles, opinions, topic discussions within user planets | ✅ Complete |
+| Phase 4 | Interaction Layer: likes, star-traces (comments), star-chats (DMs), Galactic Plaza | ✅ Complete |
 
 ---
 
-## 灵感来源
+## Contributing
 
-- TensorFlow Embedding Projector — AI 向量可视化美学
-- No Man's Sky / Elite Dangerous — 宇宙探索沉浸感
-- Soul — "不看脸"的交友理念，但用价值观替代恋爱驱动
+All contributions are welcome — new features, documentation improvements, bug fixes, or fresh ideas.
+
+1. Fork this repository
+2. Create your feature branch (`git checkout -b feature/amazing-idea`)
+3. Make sure tests pass (`python -m pytest tests/ -v`)
+4. Commit your changes (`git commit -m 'feat: add amazing idea'`)
+5. Push to the branch (`git push origin feature/amazing-idea`)
+6. Open a Pull Request
+
+### Commit Convention
+
+This project follows [Conventional Commits](https://www.conventionalcommits.org/):
+- `feat:` new feature
+- `fix:` bug fix
+- `docs:` documentation
+- `refactor:` code refactoring
+- `test:` testing
+- `chore:` maintenance
 
 ---
 
-## 许可证
+## Inspiration
 
-MIT License — 详见 [LICENSE](LICENSE)
+- TensorFlow Embedding Projector — the aesthetic of AI vector visualization
+- No Man's Sky / Elite Dangerous — the immersion of cosmic exploration
+
+---
+
+## License
+
+MIT License — see [LICENSE](LICENSE)
 
 ---
 

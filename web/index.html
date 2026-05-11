@@ -2181,7 +2181,7 @@ const mockUsers = generateMockUsers(60);
 console.log(`👥 ${mockUsers.length} mock users generated`);
 
 // ═══════════════════════════════════════
-// PLANET SYSTEM
+// STAR SYSTEM
 // ═══════════════════════════════════════
 
 const planetGroup = new THREE.Group();
@@ -2189,7 +2189,7 @@ planetGroup.name = 'planets';
 
 // ── Procedural planet texture ──
 // ═══════════════════════════════════════
-// PLANET TYPE SYSTEM
+// STAR TYPE SYSTEM
 // ═══════════════════════════════════════
 
 // Extract personality scores from a SpiritVector's personality segment
@@ -2208,7 +2208,7 @@ function getPersonalityScores(vector) {
 // - NT (S<0, T>0): Ice Giant — calm, rational analysts
 // - SP (S>0, J<0): Lava — passionate, impulsive artisans
 // - NF / balanced: Gas Giant — default, fits most types
-function getPlanetType(scores) {
+function getStarType(scores) {
   const s = scores.SN > 0;  // Sensing
   const n = scores.SN < 0;  // Intuition
   const t = scores.TF > 0;  // Thinking
@@ -2216,14 +2216,14 @@ function getPlanetType(scores) {
   const j = scores.JP > 0;  // Judging
   const p = scores.JP < 0;  // Perceiving
 
-  if (s && j) return 'rocky';       // SJ: steady & practical
-  if (n && t) return 'ice_giant';   // NT: calm & rational
-  if (s && p) return 'lava';        // SP: passionate & impulsive
-  return 'gas_giant';               // NF & balanced: default
+  if (s && j) return 'k_type';       // SJ: steady & practical
+  if (n && t) return 'a_type';   // NT: calm & rational
+  if (s && p) return 'm_type';        // SP: passionate & impulsive
+  return 'g_type';               // NF & balanced: default
 }
 
-// Planet animation data: mesh → { type, seed, rotSpeed, lavaPhase }
-const planetAnimData = new Map();
+// Star animation data: mesh → { type, seed, rotSpeed, pulsePhase }
+const starAnimData = new Map();
 
 // ── Noise helpers for texture generation ──
 function hash2D(x, y, seed) {
@@ -2262,456 +2262,203 @@ function makeCanvasTexture(canvas) {
 }
 
 // ═══════════════════════════════
-// GAS GIANT — indigo+violet bands, storm eye, Phong shading
+// STAR TYPE CONFIGURATIONS
 // ═══════════════════════════════
-function createGasGiantTexture(seed) {
-  const size = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = size; canvas.height = size;
-  const ctx = canvas.getContext('2d');
 
-  // Base gradient: vertical bands of indigo → violet → cyan → lavender
-  const imageData = ctx.createImageData(size, size);
-  const data = imageData.data;
+const STAR_TYPE_CONFIG = {
+  g_type: {
+    temperature: 5800,
+    baseColor: '#fff8e0',
+    coronaColor: '#ffe8a0',
+    granuleScale: 8.0,
+    limbDarkStrength: 0.72,
+    coronaIntensity: 0.9,
+    label: 'G型恒星',
+    dotColor: '#ffe8a0',
+  },
+  k_type: {
+    temperature: 4500,
+    baseColor: '#ffd8a8',
+    coronaColor: '#ffb866',
+    granuleScale: 6.5,
+    limbDarkStrength: 0.80,
+    coronaIntensity: 0.85,
+    label: 'K型恒星',
+    dotColor: '#ffb866',
+  },
+  a_type: {
+    temperature: 9200,
+    baseColor: '#e8f4ff',
+    coronaColor: '#a0c8ff',
+    granuleScale: 9.0,
+    limbDarkStrength: 0.60,
+    coronaIntensity: 1.0,
+    label: 'A型恒星',
+    dotColor: '#c0dcff',
+  },
+  m_type: {
+    temperature: 3200,
+    baseColor: '#ffa870',
+    coronaColor: '#ff6622',
+    granuleScale: 5.0,
+    limbDarkStrength: 0.88,
+    coronaIntensity: 0.75,
+    label: 'M型恒星',
+    dotColor: '#ff8833',
+  },
+};
 
-  // Storm eye position
-  const stormX = 0.35 + hash2D(1, 1, seed) * 0.3;
-  const stormY = 0.45 + hash2D(2, 2, seed) * 0.1;
-  const stormRadius = 0.06 + hash2D(3, 3, seed) * 0.04;
+// ═══════════════════════════════
+// STAR SHADER — photosphere granulation + limb darkening + blackbody radiation
+// ═══════════════════════════════
 
-  for (let py = 0; py < size; py++) {
-    for (let px = 0; px < size; px++) {
-      const idx = (py * size + px) * 4;
-      const nx = px / size, ny = py / size;
+const starVertShader = /* glsl */`
+varying vec3 vWorldNormal;
+varying vec3 vWorldPos;
+varying vec3 vViewDir;
+void main() {
+  vec4 worldPos = modelMatrix * vec4(position, 1.0);
+  vWorldPos = worldPos.xyz;
+  vWorldNormal = normalize(mat3(modelMatrix) * normal);
+  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  vViewDir = normalize(-mvPosition.xyz);
+  gl_Position = projectionMatrix * mvPosition;
+}
+`;
 
-      // Spherical coords
-      const theta = nx * Math.PI * 2;
-      const phi = ny * Math.PI;
-      const sx = Math.sin(phi) * Math.cos(theta);
-      const sy = Math.sin(phi) * Math.sin(theta);
-      const sz = Math.cos(phi);
+const starFragShader = /* glsl */`
+varying vec3 vWorldNormal;
+varying vec3 vWorldPos;
+varying vec3 vViewDir;
+uniform float uTime;
+uniform float uSeed;
+uniform float uTemperature;
+uniform float uGranuleScale;
+uniform float uLimbDarkStrength;
+uniform float uFlareIntensity;
+uniform vec3 uBaseColor;
 
-      // Band pattern — latitude-based colors
-      const lat = ny; // 0 = north pole, 1 = south pole
-      const bandNoise = fbmNoise(sx * 4, sy * 4, seed + 100, 4);
-      const fineNoise = fbmNoise(sx * 12, sy * 12, seed + 200, 3) * 0.3;
-
-      // Multiple sine bands with different frequencies
-      let band = Math.sin(lat * Math.PI * 7 + bandNoise * 0.6)
-               + Math.sin(lat * Math.PI * 13 + bandNoise * 0.4) * 0.7
-               + Math.sin(lat * Math.PI * 3) * 0.5;
-      band = band / 2.2 + fineNoise;
-
-      // Color palette: indigo → violet → cyan → lavender
-      const h = 0.68 + band * 0.12; // Blue-purple range
-      const s = 0.5 + Math.abs(band) * 0.5;
-      const l = 0.18 + (band * 0.5 + 0.5) * 0.45;
-
-      // HSL to RGB
-      const c = (1 - Math.abs(2 * l - 1)) * s;
-      const x = c * (1 - Math.abs((h * 6) % 2 - 1));
-      const m = l - c / 2;
-      let r, g, b;
-      const h6 = h * 6;
-      if (h6 < 1) { r = c; g = x; b = 0; }
-      else if (h6 < 2) { r = x; g = c; b = 0; }
-      else if (h6 < 3) { r = 0; g = c; b = x; }
-      else if (h6 < 4) { r = 0; g = x; b = c; }
-      else if (h6 < 5) { r = x; g = 0; b = c; }
-      else { r = c; g = 0; b = x; }
-
-      // Storm eye: bright pink-purple oval
-      const dx = nx - stormX, dy = ny - stormY;
-      const stormDist = Math.sqrt((dx * dx) / (stormRadius * stormRadius)
-                                + (dy * dy) / (stormRadius * 0.7 * stormRadius * 0.7));
-      if (stormDist < 1.8) {
-        const stormFade = Math.exp(-stormDist * stormDist * 1.2);
-        const stormH = 0.82 + stormDist * 0.05;
-        const stormS = 0.7;
-        const stormL = 0.35 + stormFade * 0.3;
-        const sc = (1 - Math.abs(2 * stormL - 1)) * stormS;
-        const sx_ = sc * (1 - Math.abs((stormH * 6) % 2 - 1));
-        const sm = stormL - sc / 2;
-        let sr, sg, sb;
-        const sh6 = stormH * 6;
-        if (sh6 < 1) { sr = sc; sg = sx_; sb = 0; }
-        else if (sh6 < 2) { sr = sx_; sg = sc; sb = 0; }
-        else if (sh6 < 3) { sr = 0; sg = sc; sb = sx_; }
-        else if (sh6 < 4) { sr = 0; sg = sx_; sb = sc; }
-        else if (sh6 < 5) { sr = sx_; sg = 0; sb = sc; }
-        else { sr = sc; sg = 0; sb = sx_; }
-        r = r + (sr + sm - r) * stormFade;
-        g = g + (sg + sm - g) * stormFade;
-        b = b + (sb + sm - b) * stormFade;
-      }
-
-      data[idx] = Math.floor(Math.max(0, Math.min(1, r + m)) * 255);
-      data[idx + 1] = Math.floor(Math.max(0, Math.min(1, g + m)) * 255);
-      data[idx + 2] = Math.floor(Math.max(0, Math.min(1, b + m)) * 255);
-      data[idx + 3] = 255;
-    }
-  }
-  ctx.putImageData(imageData, 0, 0);
-  return canvas;
+float hash3D(vec3 p) {
+  float h = dot(p, vec3(127.1, 311.7, 74.7));
+  return fract(sin(h) * 43758.5453);
 }
 
-function buildGasGiant(radius, seed) {
+float noise3D(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(hash3D(i), hash3D(i+vec3(1,0,0)), f.x),
+        mix(hash3D(i+vec3(0,1,0)), hash3D(i+vec3(1,1,0)), f.x), f.y),
+    mix(mix(hash3D(i+vec3(0,0,1)), hash3D(i+vec3(1,0,1)), f.x),
+        mix(hash3D(i+vec3(0,1,1)), hash3D(i+vec3(1,1,1)), f.x), f.y), f.z);
+}
+
+float fbm3D(vec3 p, int octaves) {
+  float val = 0.0, amp = 1.0, total = 0.0;
+  for (int i = 0; i < 6; i++) {
+    if (i >= octaves) break;
+    val += amp * noise3D(p * (1.0 + float(i) * 1.5));
+    total += amp;
+    amp *= 0.5;
+  }
+  return val / total;
+}
+
+vec3 blackbodyToRGB(float T) {
+  T = clamp(T, 1000.0, 10000.0);
+  float t = T / 1000.0;
+  vec3 col;
+  if (T <= 4000.0) {
+    col.r = 1.0;
+    col.g = 0.25 + 0.75 * (t - 1.0) / 3.0;
+    col.b = 0.0 + 0.45 * (t - 1.0) / 3.0;
+  } else if (T <= 6500.0) {
+    float s = (t - 4.0) / 2.5;
+    col.r = 1.0;
+    col.g = 0.7 + 0.3 * s;
+    col.b = 0.4 + 0.6 * s;
+  } else {
+    float s = clamp((t - 6.5) / 3.5, 0.0, 1.0);
+    col.r = 1.0 - 0.15 * s;
+    col.g = 1.0 - 0.1 * s;
+    col.b = 1.0;
+  }
+  return col;
+}
+
+void main() {
+  vec3 normal = normalize(vWorldNormal);
+  vec3 viewDir = normalize(vViewDir);
+
+  // Photosphere granulation
+  float noise = fbm3D(vWorldPos * uGranuleScale + uSeed, 4);
+  float fine = (noise3D(vWorldPos * uGranuleScale * 3.5 + uSeed + 1.0) - 0.5) * 0.25;
+  float granulation = noise + fine;
+
+  // Limb darkening — edges darker than center
+  float NdotV = abs(dot(viewDir, normal));
+  float limb = 0.30 + 0.70 * pow(NdotV, 1.5);
+  limb = mix(1.0, limb, uLimbDarkStrength);
+
+  // Blackbody radiation color
+  vec3 tempColor = blackbodyToRGB(uTemperature);
+  tempColor = mix(tempColor, uBaseColor, 0.35);
+
+  // Faculae — bright granular hotspots
+  float facula = smoothstep(0.53, 0.70, noise);
+  vec3 faculaColor = tempColor * 1.3;
+
+  // Combine layers
+  vec3 color = tempColor * (0.6 + 0.4 * granulation);
+  color = mix(color, faculaColor, facula * 0.28);
+  color *= limb;
+
+  // Flare flash
+  color += tempColor * uFlareIntensity * 0.3;
+
+  gl_FragColor = vec4(color, 1.0);
+}
+`;
+
+// ── Star material factory ──
+function createStarMaterial(type, seed) {
+  const cfg = STAR_TYPE_CONFIG[type] || STAR_TYPE_CONFIG.g_type;
+  return new THREE.ShaderMaterial({
+    vertexShader: starVertShader,
+    fragmentShader: starFragShader,
+    uniforms: {
+      uTime: { value: 0 },
+      uSeed: { value: seed * 0.01 },
+      uTemperature: { value: cfg.temperature },
+      uGranuleScale: { value: cfg.granuleScale },
+      uLimbDarkStrength: { value: cfg.limbDarkStrength },
+      uFlareIntensity: { value: 0 },
+      uBaseColor: { value: new THREE.Color(cfg.baseColor) },
+    },
+  });
+}
+
+// ── Create star mesh (sphere + shader + corona) ──
+function createStar(radius, type, seed) {
   const group = new THREE.Group();
   const geo = new THREE.SphereGeometry(radius, 72, 72);
-  const tex = makeCanvasTexture(createGasGiantTexture(seed));
-  const mat = new THREE.MeshPhongMaterial({
-    map: tex,
-    specular: 0x222244,
-    shininess: 8,
-  });
+  const mat = createStarMaterial(type, seed);
   const mesh = new THREE.Mesh(geo, mat);
   group.add(mesh);
 
-  group.userData = { planetMesh: mesh };
+  // Corona atmosphere
+  const cfg = STAR_TYPE_CONFIG[type] || STAR_TYPE_CONFIG.g_type;
+  const coronaColor = new THREE.Color(cfg.coronaColor);
+  const atmosphere = createAtmosphere(radius, coronaColor, cfg.coronaIntensity);
+  group.add(atmosphere);
+
+  group.userData = { starMesh: mesh, starMat: mat, starType: type };
   return group;
 }
 
-// ═══════════════════════════════
-// ROCKY PLANET — craters, mountains, rust+green patches, city lights
-// ═══════════════════════════════
-function createRockyTexture(seed) {
-  const size = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = size; canvas.height = size;
-  const ctx = canvas.getContext('2d');
-
-  const imageData = ctx.createImageData(size, size);
-  const data = imageData.data;
-
-  // Pre-generate crater positions
-  const craters = [];
-  const numCraters = 30 + Math.floor(hash2D(10, 10, seed) * 20);
-  for (let i = 0; i < numCraters; i++) {
-    craters.push({
-      x: hash2D(i * 3, 0, seed + i) * 0.9 + 0.05,
-      y: hash2D(i * 3, 1, seed + i) * 0.9 + 0.05,
-      r: 0.015 + hash2D(i * 3, 2, seed + i) * 0.06,
-    });
-  }
-
-  for (let py = 0; py < size; py++) {
-    for (let px = 0; px < size; px++) {
-      const idx = (py * size + px) * 4;
-      const nx = px / size, ny = py / size;
-
-      const theta = nx * Math.PI * 2;
-      const phi = ny * Math.PI;
-      const sx = Math.sin(phi) * Math.cos(theta);
-      const sy = Math.sin(phi) * Math.sin(theta);
-
-      // Multi-octave noise for terrain
-      const terrainNoise = fbmNoise(sx * 5, sy * 5, seed, 6);
-      const detailNoise = fbmNoise(sx * 18, sy * 18, seed + 300, 3) * 0.25;
-
-      // Base color: brown ↔ rust ↔ grey
-      let h = 0.07 + terrainNoise * 0.06; // brown to rust
-      let s = 0.4 + Math.abs(terrainNoise) * 0.5;
-      let l = 0.15 + (terrainNoise + 0.5) * 0.35;
-
-      // Grey rock patches
-      if (terrainNoise > 0.4) {
-        h = 0.08; s = 0.1; l = 0.3 + detailNoise * 0.2;
-      }
-
-      // Green vegetation patches (small, scattered)
-      const vegNoise = fbmNoise(sx * 15, sy * 15, seed + 500, 3);
-      if (vegNoise > 0.55 && terrainNoise > 0.0 && terrainNoise < 0.5) {
-        h = 0.25 + vegNoise * 0.1;
-        s = 0.5 + vegNoise * 0.3;
-        l = 0.2 + vegNoise * 0.2;
-      }
-
-      // Craters: dark depressions with bright rims
-      for (const crater of craters) {
-        const dx = nx - crater.x, dy = ny - crater.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        if (dist < crater.r) {
-          const rimPos = crater.r * 0.8;
-          if (dist > rimPos) {
-            // Rim: brighter
-            l = Math.min(0.7, l + 0.25 * (1 - (dist - rimPos) / (crater.r - rimPos)));
-          } else {
-            // Interior: darker
-            const depth = (1 - dist / rimPos);
-            l *= 0.4 + depth * 0.3;
-          }
-        }
-      }
-
-      // HSL to RGB
-      const c = (1 - Math.abs(2 * l - 1)) * s;
-      const x = c * (1 - Math.abs((h * 6) % 2 - 1));
-      const m = l - c / 2;
-      let r, g, b;
-      const h6 = h * 6;
-      if (h6 < 1) { r = c; g = x; b = 0; }
-      else if (h6 < 2) { r = x; g = c; b = 0; }
-      else if (h6 < 3) { r = 0; g = c; b = x; }
-      else if (h6 < 4) { r = 0; g = x; b = c; }
-      else if (h6 < 5) { r = x; g = 0; b = c; }
-      else { r = c; g = 0; b = x; }
-
-      data[idx] = Math.floor(Math.max(0, Math.min(1, r + m)) * 255);
-      data[idx + 1] = Math.floor(Math.max(0, Math.min(1, g + m)) * 255);
-      data[idx + 2] = Math.floor(Math.max(0, Math.min(1, b + m)) * 255);
-      data[idx + 3] = 255;
-    }
-  }
-  ctx.putImageData(imageData, 0, 0);
-  return canvas;
-}
-
-function buildRockyPlanet(radius, seed) {
-  const group = new THREE.Group();
-  const geo = new THREE.SphereGeometry(radius, 72, 72);
-  const tex = makeCanvasTexture(createRockyTexture(seed));
-  // Bump map: use same texture as rough bump approximation
-  const mat = new THREE.MeshStandardMaterial({
-    map: tex,
-    roughness: 0.85,
-    metalness: 0.02,
-  });
-  const mesh = new THREE.Mesh(geo, mat);
-  group.add(mesh);
-
-  // City lights: small sprite dots on the dark side
-  const lightsGroup = new THREE.Group();
-  lightsGroup.name = 'cityLights';
-  const numLights = 40 + Math.floor(hash2D(20, 20, seed) * 30);
-  for (let i = 0; i < numLights; i++) {
-    const phi = Math.acos(2 * hash2D(i * 2, 0, seed + i) - 1);
-    const theta = hash2D(i * 2, 1, seed + i) * Math.PI * 2;
-    const lr = radius * 1.005;
-    const lx = lr * Math.sin(phi) * Math.cos(theta);
-    const ly = lr * Math.sin(phi) * Math.sin(theta);
-    const lz = lr * Math.cos(phi);
-
-    const dotGeo = new THREE.SphereGeometry(0.02, 4, 4);
-    const dotMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setHSL(0.15, 0.8, 0.5 + hash2D(i * 2, 2, seed + i) * 0.4) });
-    const dot = new THREE.Mesh(dotGeo, dotMat);
-    dot.position.set(lx, ly, lz);
-    lightsGroup.add(dot);
-  }
-  mesh.add(lightsGroup);
-
-  group.userData = { planetMesh: mesh };
-  return group;
-}
-
-// ═══════════════════════════════
-// ICE GIANT — cobalt+sky blue, ice crystal cloud bands
-// ═══════════════════════════════
-function createIceGiantTexture(seed) {
-  const size = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = size; canvas.height = size;
-  const ctx = canvas.getContext('2d');
-
-  const imageData = ctx.createImageData(size, size);
-  const data = imageData.data;
-
-  for (let py = 0; py < size; py++) {
-    for (let px = 0; px < size; px++) {
-      const idx = (py * size + px) * 4;
-      const nx = px / size, ny = py / size;
-
-      const theta = nx * Math.PI * 2;
-      const phi = ny * Math.PI;
-      const sx = Math.sin(phi) * Math.cos(theta);
-      const sy = Math.sin(phi) * Math.sin(theta);
-
-      const lat = ny;
-      const bandNoise = fbmNoise(sx * 4, sy * 4, seed, 4);
-      const fineNoise = fbmNoise(sx * 15, sy * 15, seed + 200, 3) * 0.2;
-
-      // Softer, more subtle bands than gas giant
-      let band = Math.sin(lat * Math.PI * 5 + bandNoise * 0.4)
-               + Math.sin(lat * Math.PI * 9 + bandNoise * 0.3) * 0.5
-               + Math.sin(lat * Math.PI * 2.5) * 0.4;
-      band = band / 2.0 + fineNoise;
-
-      // Cobalt blue to sky blue to white
-      const h = 0.58 + band * 0.06;
-      const s = 0.35 + Math.abs(band) * 0.5;
-      const l = 0.2 + (band * 0.5 + 0.5) * 0.5;
-
-      const c = (1 - Math.abs(2 * l - 1)) * s;
-      const x = c * (1 - Math.abs((h * 6) % 2 - 1));
-      const m = l - c / 2;
-      let r, g, b;
-      const h6 = h * 6;
-      if (h6 < 1) { r = c; g = x; b = 0; }
-      else if (h6 < 2) { r = x; g = c; b = 0; }
-      else if (h6 < 3) { r = 0; g = c; b = x; }
-      else if (h6 < 4) { r = 0; g = x; b = c; }
-      else if (h6 < 5) { r = x; g = 0; b = c; }
-      else { r = c; g = 0; b = x; }
-
-      // Polar brightening
-      const polarDist = Math.min(lat, 1 - lat) * 5;
-      const polarBright = Math.exp(-polarDist * polarDist) * 0.15;
-
-      data[idx] = Math.floor(Math.max(0, Math.min(1, r + m + polarBright)) * 255);
-      data[idx + 1] = Math.floor(Math.max(0, Math.min(1, g + m + polarBright)) * 255);
-      data[idx + 2] = Math.floor(Math.max(0, Math.min(1, b + m + polarBright)) * 255);
-      data[idx + 3] = 255;
-    }
-  }
-  ctx.putImageData(imageData, 0, 0);
-  return canvas;
-}
-
-function buildIceGiant(radius, seed) {
-  const group = new THREE.Group();
-  const geo = new THREE.SphereGeometry(radius, 72, 72);
-  const tex = makeCanvasTexture(createIceGiantTexture(seed));
-  const mat = new THREE.MeshPhongMaterial({
-    map: tex,
-    specular: 0x334466,
-    shininess: 25,
-  });
-  const mesh = new THREE.Mesh(geo, mat);
-  group.add(mesh);
-
-  group.userData = { planetMesh: mesh };
-  return group;
-}
-
-// ═══════════════════════════════
-// LAVA PLANET — dark crust + glowing magma rivers, volcanic glow
-// ═══════════════════════════════
-function createLavaTextures(seed) {
-  const size = 512;
-  const crustCanvas = document.createElement('canvas');
-  crustCanvas.width = size; crustCanvas.height = size;
-  const cCtx = crustCanvas.getContext('2d');
-
-  const emissiveCanvas = document.createElement('canvas');
-  emissiveCanvas.width = size; emissiveCanvas.height = size;
-  const eCtx = emissiveCanvas.getContext('2d');
-
-  const crustData = cCtx.createImageData(size, size);
-  const cData = crustData.data;
-  const emissiveData = eCtx.createImageData(size, size);
-  const eData = emissiveData.data;
-
-  // Generate crack network using noise
-  for (let py = 0; py < size; py++) {
-    for (let px = 0; px < size; px++) {
-      const idx = (py * size + px) * 4;
-      const nx = px / size, ny = py / size;
-
-      const theta = nx * Math.PI * 2;
-      const phi = ny * Math.PI;
-      const sx = Math.sin(phi) * Math.cos(theta);
-      const sy = Math.sin(phi) * Math.sin(theta);
-
-      // Crack pattern: use high-frequency noise thresholded to create crack lines
-      const crackNoise = fbmNoise(sx * 8, sy * 8, seed, 5);
-      const crackDetail = fbmNoise(sx * 25, sy * 25, seed + 400, 3);
-      const crackIntensity = Math.abs(crackNoise - 0.5) * 2; // 0=solid, 1=edge
-      const isCrack = crackIntensity < 0.25 && crackDetail > 0.3;
-
-      // Larger magma pools
-      const poolNoise = fbmNoise(sx * 3, sy * 3, seed + 500, 3);
-      const isPool = poolNoise > 0.6 && crackIntensity < 0.5;
-
-      // Crust color: dark grey-black with subtle red-brown
-      const crustH = 0.05 + crackNoise * 0.04;
-      const crustS = 0.1 + crackNoise * 0.2;
-      const crustL = 0.05 + crackNoise * 0.12;
-
-      const cc = (1 - Math.abs(2 * crustL - 1)) * crustS;
-      const cx = cc * (1 - Math.abs((crustH * 6) % 2 - 1));
-      const cm = crustL - cc / 2;
-      let cr, cg, cb;
-      const ch6 = crustH * 6;
-      if (ch6 < 1) { cr = cc; cg = cx; cb = 0; }
-      else if (ch6 < 2) { cr = cx; cg = cc; cb = 0; }
-      else if (ch6 < 3) { cr = 0; cg = cc; cb = cx; }
-      else if (ch6 < 4) { cr = 0; cg = cx; cb = cc; }
-      else if (ch6 < 5) { cr = cx; cg = 0; cb = cc; }
-      else { cr = cc; cg = 0; cb = cx; }
-
-      cData[idx] = Math.floor(Math.max(0, Math.min(1, cr + cm)) * 255);
-      cData[idx + 1] = Math.floor(Math.max(0, Math.min(1, cg + cm)) * 255);
-      cData[idx + 2] = Math.floor(Math.max(0, Math.min(1, cb + cm)) * 255);
-      cData[idx + 3] = 255;
-
-      // Emissive: bright orange/yellow at cracks and pools
-      let eR = 0, eG = 0, eB = 0;
-      if (isCrack || isPool) {
-        const glow = isPool ? 0.9 : 0.5 + crackDetail * 0.5;
-        const lavaH = 0.08 + glow * 0.05; // orange to yellow
-        const lavaS = 1.0;
-        const lavaL = 0.3 + glow * 0.5;
-        const lc = (1 - Math.abs(2 * lavaL - 1)) * lavaS;
-        const lx = lc * (1 - Math.abs((lavaH * 6) % 2 - 1));
-        const lm = lavaL - lc / 2;
-        const lh6 = lavaH * 6;
-        if (lh6 < 1) { eR = lc; eG = lx; eB = 0; }
-        else if (lh6 < 2) { eR = lx; eG = lc; eB = 0; }
-        else if (lh6 < 3) { eR = 0; eG = lc; eB = lx; }
-        else if (lh6 < 4) { eR = 0; eG = lx; eB = lc; }
-        else if (lh6 < 5) { eR = lx; eG = 0; eB = lc; }
-        else { eR = lc; eG = 0; eB = lx; }
-        eR += lm; eG += lm; eB += lm;
-      }
-      eData[idx] = Math.floor(Math.max(0, Math.min(1, eR)) * 255);
-      eData[idx + 1] = Math.floor(Math.max(0, Math.min(1, eG)) * 255);
-      eData[idx + 2] = Math.floor(Math.max(0, Math.min(1, eB)) * 255);
-      eData[idx + 3] = 255;
-    }
-  }
-  cCtx.putImageData(crustData, 0, 0);
-  eCtx.putImageData(emissiveData, 0, 0);
-
-  return { crustCanvas, emissiveCanvas };
-}
-
-function buildLavaPlanet(radius, seed) {
-  const group = new THREE.Group();
-  const geo = new THREE.SphereGeometry(radius, 72, 72);
-  const { crustCanvas, emissiveCanvas } = createLavaTextures(seed);
-
-  const crustTex = makeCanvasTexture(crustCanvas);
-  const emissiveTex = makeCanvasTexture(emissiveCanvas);
-
-  const mat = new THREE.MeshStandardMaterial({
-    map: crustTex,
-    emissiveMap: emissiveTex,
-    emissive: new THREE.Color('#ff6622'),
-    emissiveIntensity: 1.2,
-    roughness: 0.75,
-    metalness: 0.1,
-  });
-  const mesh = new THREE.Mesh(geo, mat);
-  group.add(mesh);
-
-  group.userData = { planetMesh: mesh, lavaMat: mat };
-  return group;
-}
-
-// ═══════════════════════════════
-// PLANET FACTORY — create the right planet type
-// ═══════════════════════════════
-function createPlanet(radius, planetType, seed) {
-  switch (planetType) {
-    case 'gas_giant': return buildGasGiant(radius, seed);
-    case 'rocky':     return buildRockyPlanet(radius, seed);
-    case 'ice_giant': return buildIceGiant(radius, seed);
-    case 'lava':      return buildLavaPlanet(radius, seed);
-    default:          return buildGasGiant(radius, seed);
-  }
-}
-
-// ── Atmosphere shell (fresnel glow) ──
-const atmosphereVertShader = `
+// ── Atmosphere shell (fresnel corona with radial structure) ──
+const atmosphereVertShader = /* glsl */`
   varying vec3 vNormal;
   varying vec3 vPosition;
   void main() {
@@ -2722,23 +2469,31 @@ const atmosphereVertShader = `
   }
 `;
 
-const atmosphereFragShader = `
+const atmosphereFragShader = /* glsl */`
   varying vec3 vNormal;
   varying vec3 vPosition;
   uniform vec3 uColor;
   uniform float uIntensity;
   uniform vec3 uViewPos;
+  uniform float uCoronaNoise;
   void main() {
     vec3 viewDir = normalize(uViewPos - vPosition);
     float fresnel = 1.0 - abs(dot(viewDir, vNormal));
-    fresnel = pow(fresnel, 3.5);
-    float alpha = fresnel * uIntensity * 0.6;
+
+    // Radial coronal structure
+    float radialAngle = atan(vPosition.y, vPosition.x);
+    float radialNoise = sin(radialAngle * 13.0) * 0.5 + sin(radialAngle * 7.0 + 1.2) * 0.3 + sin(radialAngle * 19.0 + 2.8) * 0.2;
+    radialNoise = 0.55 + 0.45 * radialNoise;
+
+    float alpha = pow(fresnel, 3.2) * uIntensity * 0.65 * radialNoise;
+    // Inner corona — tighter, brighter
+    alpha += pow(fresnel, 8.0) * uIntensity * 0.25;
     gl_FragColor = vec4(uColor, alpha);
   }
 `;
 
 function createAtmosphere(radius, color, intensity = 1.0) {
-  const geo = new THREE.SphereGeometry(radius * 1.15, 64, 64);
+  const geo = new THREE.SphereGeometry(radius * 1.18, 64, 64);
   const mat = new THREE.ShaderMaterial({
     vertexShader: atmosphereVertShader,
     fragmentShader: atmosphereFragShader,
@@ -2746,19 +2501,20 @@ function createAtmosphere(radius, color, intensity = 1.0) {
       uColor: { value: new THREE.Vector3(color.r, color.g, color.b) },
       uIntensity: { value: intensity },
       uViewPos: { value: new THREE.Vector3() },
+      uCoronaNoise: { value: Math.random() * 6.28 },
     },
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.name = 'atmosphere';
+  mesh.name = 'corona';
   return mesh;
 }
 
 
 // ═══════════════════════════════════════
-// PLANET BIRTH ANIMATION
+// STAR BIRTH ANIMATION
 // ═══════════════════════════════════════
 
 const birthParticles = new THREE.Group();
@@ -2908,8 +2664,8 @@ function clearStarCloud() {
     });
     planetGroup.remove(child);
   }
-  planetMeshes.length = 0;
-  planetAnimData.clear();
+  starMeshes.length = 0;
+  starAnimData.clear();
   planetDataMap.clear();
   blackHoleGroup = null;
   bhAccretionDisk = null;
@@ -3142,7 +2898,7 @@ function buildGalaxyStarCloud(galaxyId) {
         name: '我的星球',
         vector: STATE.userVector,
         planetSize: 1.3,
-        planetType: getPlanetType(scores),
+        starType: getStarType(scores),
         isSelf: true,
         galaxyId: selfGalaxyId,
       });
@@ -3153,7 +2909,7 @@ function buildGalaxyStarCloud(galaxyId) {
     const scores = getPersonalityScores(mu.vector);
     allUsers.push({
       ...mu,
-      planetType: getPlanetType(scores),
+      starType: getStarType(scores),
       isSelf: false,
     });
   }
@@ -3197,19 +2953,19 @@ function buildGalaxyStarCloud(galaxyId) {
     const radius = user.planetSize;
     const seed = user.id ? user.id.charCodeAt(user.id.length - 1) * 137 + i * 73 : i * 73;
 
-    const planetGroupNode = createPlanet(radius, user.planetType, seed);
-    planetGroupNode.position.set(x * SPREAD, z, y * SPREAD);
-    planetGroupNode.name = user.name;
+    const starGroupNode = createStar(radius, user.starType, seed);
+    starGroupNode.position.set(x * SPREAD, z, y * SPREAD);
+    starGroupNode.name = user.name;
 
-    planetDataMap.set(planetGroupNode, user);
-    planetMeshes.push(planetGroupNode);
-    planetGroup.add(planetGroupNode);
+    planetDataMap.set(starGroupNode, user);
+    starMeshes.push(starGroupNode);
+    planetGroup.add(starGroupNode);
 
-    planetAnimData.set(planetGroupNode, {
-      type: user.planetType,
+    starAnimData.set(starGroupNode, {
+      type: user.starType,
       seed,
       rotSpeed: 0.03 + hash2D(i, 0, seed) * 0.12,
-      lavaPhase: hash2D(i, 1, seed) * Math.PI * 2,
+      pulsePhase: hash2D(i, 1, seed) * Math.PI * 2,
     });
 
     // Name label sprite
@@ -3227,7 +2983,7 @@ function buildGalaxyStarCloud(galaxyId) {
     const sprite = new THREE.Sprite(spriteMat);
     sprite.position.set(0, radius * 1.4, 0);
     sprite.scale.set(2.5, 0.6, 1);
-    planetGroupNode.add(sprite);
+    starGroupNode.add(sprite);
   });
 
   // Add galactic plaza node at center
@@ -3319,7 +3075,7 @@ function addGalacticPlazaNode(galaxy) {
 
   plazaGroup.position.set(0, 0, 0);
   planetGroup.add(plazaGroup);
-  planetMeshes.push(plazaGroup);
+  starMeshes.push(plazaGroup);
   planetDataMap.set(plazaGroup, { isPlaza: true, galaxyId: galaxy.id, name: '星际广场' });
 }
 
@@ -3518,7 +3274,7 @@ function addBlackHoleAndDarkStar(galaxy) {
 
   // --- Final assembly ---
   planetGroup.add(group);
-  planetMeshes.push(group);
+  starMeshes.push(group);
   planetDataMap.set(group, { isBlackHole: true, galaxyId: galaxy.id, name: '黑洞 · ' + galaxy.name });
   blackHoleGroup = group;
 
@@ -3592,7 +3348,7 @@ function addMeteorsToGalaxy(galaxyId) {
     group.position.set(m.path.x, m.path.y, m.path.z);
     group.userData.meteorData = m;
     planetGroup.add(group);
-    planetMeshes.push(group);
+    starMeshes.push(group);
     planetDataMap.set(group, { isMeteor: true, name: m.isAnonymous ? '匿名漂流瓶' : (m.authorName || '未知') + '的漂流瓶' });
     meteorMeshes.push(group);
     meteorObjects.push({ group, data: m, path: m.path });
@@ -3740,7 +3496,7 @@ mlSubmit.addEventListener('click', () => {
   // Start from origin for launch animation
   group.position.set(0, 2, 0);
   planetGroup.add(group);
-  planetMeshes.push(group);
+  starMeshes.push(group);
   planetDataMap.set(group, { isMeteor: true, name: meteor.isAnonymous ? '匿名漂流瓶' : (meteor.authorName || '未知') + '的漂流瓶' });
   meteorMeshes.push(group);
   meteorObjects.push({ group, data: meteor, path: meteor.path });
@@ -3872,8 +3628,8 @@ function openBlackHoleInterior() {
   // Distant visible planets — canvas-textured like star cloud planets
   const planetDefs = [
     { pos: [18, 14, -25], size: 2.5, type: 'gas', hue: 0.6 },
-    { pos: [-22, 10, -20], size: 1.4, type: 'rocky', hue: 0.1 },
-    { pos: [8, 20, -30], size: 0.9, type: 'lava', hue: 0.08 },
+    { pos: [-22, 10, -20], size: 1.4, type: 'k_type', hue: 0.1 },
+    { pos: [8, 20, -30], size: 0.9, type: 'm_type', hue: 0.08 },
   ];
   for (const pd of planetDefs) {
     const pCanvas = document.createElement('canvas');
@@ -3887,7 +3643,7 @@ function openBlackHoleInterior() {
         pctx.fillStyle = `rgb(${r},${g},${b})`;
         pctx.fillRect(0, y, 128, 1);
       }
-    } else if (pd.type === 'rocky') {
+    } else if (pd.type === 'k_type') {
       // Rocky surface with craters
       pctx.fillStyle = '#b8a090'; pctx.fillRect(0, 0, 128, 64);
       for (let i = 0; i < 20; i++) {
@@ -4447,7 +4203,7 @@ plazaCreateBtn.addEventListener('click', () => {
     body: body.trim(),
     planetId: 'self',
     planetName: '我的星球',
-    planetType: STATE.userVector ? getPlanetType(getPersonalityScores(STATE.userVector)) : 'gas_giant',
+    starType: STATE.userVector ? getStarType(getPersonalityScores(STATE.userVector)) : 'g_type',
     createdAt: new Date().toISOString(),
     replies: [],
   };
@@ -4473,8 +4229,8 @@ function buildStarCloud() {
     });
     planetGroup.remove(child);
   }
-  planetMeshes.length = 0;
-  planetAnimData.clear();
+  starMeshes.length = 0;
+  starAnimData.clear();
   planetDataMap.clear();
 
   // Combine self + mock users
@@ -4486,7 +4242,7 @@ function buildStarCloud() {
       name: '我的星球',
       vector: STATE.userVector,
       planetSize: 1.3,
-      planetType: getPlanetType(scores),
+      starType: getStarType(scores),
       isSelf: true,
     });
   }
@@ -4494,7 +4250,7 @@ function buildStarCloud() {
     const scores = getPersonalityScores(mu.vector);
     allUsers.push({
       ...mu,
-      planetType: getPlanetType(scores),
+      starType: getStarType(scores),
       isSelf: false,
     });
   }
@@ -4541,21 +4297,21 @@ function buildStarCloud() {
     const seed = user.id ? user.id.charCodeAt(user.id.length - 1) * 137 + i * 73 : i * 73;
 
     // Build planet group with type-specific visuals
-    const planetGroupNode = createPlanet(radius, user.planetType, seed);
-    planetGroupNode.position.set(x * SPREAD, z, y * SPREAD);
-    planetGroupNode.name = user.name;
+    const starGroupNode = createStar(radius, user.starType, seed);
+    starGroupNode.position.set(x * SPREAD, z, y * SPREAD);
+    starGroupNode.name = user.name;
 
     // Store planet data
-    planetDataMap.set(planetGroupNode, user);
-    planetMeshes.push(planetGroupNode);
-    planetGroup.add(planetGroupNode);
+    planetDataMap.set(starGroupNode, user);
+    starMeshes.push(starGroupNode);
+    planetGroup.add(starGroupNode);
 
     // Store animation data
-    planetAnimData.set(planetGroupNode, {
-      type: user.planetType,
+    starAnimData.set(starGroupNode, {
+      type: user.starType,
       seed,
       rotSpeed: 0.03 + hash2D(i, 0, seed) * 0.12,
-      lavaPhase: hash2D(i, 1, seed) * Math.PI * 2,
+      pulsePhase: hash2D(i, 1, seed) * Math.PI * 2,
     });
 
     // Name label sprite
@@ -4573,7 +4329,7 @@ function buildStarCloud() {
     const sprite = new THREE.Sprite(spriteMat);
     sprite.position.set(0, radius * 1.4, 0);
     sprite.scale.set(2.5, 0.6, 1);
-    planetGroupNode.add(sprite);
+    starGroupNode.add(sprite);
   });
 
   // Zoom camera out to see the spread-out star cloud
@@ -4914,7 +4670,7 @@ function generateMockTopicDiscussions() {
         body: `这是关于"${funcTopics[t]}"的讨论。在这个星系中，拥有${galaxy.funcName}特质的星球居民们在此分享他们的观点与思考。每个声音都是星系的一部分，每次对话都是理解自我的旅程。`,
         planetId: topicPlanet.id,
         planetName: topicPlanet.name,
-        planetType: getPlanetType(getPersonalityScores(topicPlanet.vector)),
+        starType: getStarType(getPersonalityScores(topicPlanet.vector)),
         createdAt: new Date(Date.now() - (topicId + 1) * 172800000).toISOString(),
         replies,
       });
@@ -5153,7 +4909,7 @@ function getSearchablePlanets() {
     planets.push({
       id: mu.id,
       name: mu.name,
-      planetType: getPlanetType(scores),
+      starType: getStarType(scores),
       isSelf: false,
       galaxyId: mu.galaxyId,
     });
@@ -5163,7 +4919,7 @@ function getSearchablePlanets() {
     planets.push({
       id: 'self',
       name: '我的星球',
-      planetType: getPlanetType(scores),
+      starType: getStarType(scores),
       isSelf: true,
       galaxyId: getGalaxyIdForMBTI(getMBTIType(scores)),
     });
@@ -5171,8 +4927,8 @@ function getSearchablePlanets() {
   return planets;
 }
 
-const PLANET_TYPE_LABELS = { gas_giant: '气态巨行星', rocky: '岩石行星', ice_giant: '冰巨星', lava: '熔岩行星' };
-const PLANET_TYPE_COLORS = { gas_giant: '#b896dc', rocky: '#c89678', ice_giant: '#82bebe', lava: '#e8844a' };
+const STAR_TYPE_LABELS = { g_type: 'G型恒星', k_type: 'K型恒星', a_type: 'A型恒星', m_type: 'M型恒星' };
+const STAR_TYPE_COLORS = { g_type: '#ffe8a0', k_type: '#ffb866', a_type: '#c0dcff', m_type: '#ff8833' };
 
 function renderSearchResults(query) {
   searchDropdown.innerHTML = '';
@@ -5191,9 +4947,9 @@ function renderSearchResults(query) {
       item.className = 'search-result-item';
       item.innerHTML = `
         <div class="sr-info">
-          <span class="sr-dot" style="background:${PLANET_TYPE_COLORS[p.planetType]};box-shadow:0 0 6px ${PLANET_TYPE_COLORS[p.planetType]};"></span>
+          <span class="sr-dot" style="background:${STAR_TYPE_COLORS[p.starType]};box-shadow:0 0 6px ${STAR_TYPE_COLORS[p.starType]};"></span>
           <span class="sr-name">${escHtml(p.name)}</span>
-          <span class="sr-type">${PLANET_TYPE_LABELS[p.planetType]}</span>
+          <span class="sr-type">${STAR_TYPE_LABELS[p.starType]}</span>
           ${p.galaxyId ? '<span class="sr-galaxy" style="color:' + (GALAXIES.find(g=>g.id===p.galaxyId)?.color||'#888') + ';">' + (GALAXIES.find(g=>g.id===p.galaxyId)?.name||'') + '</span>' : ''}
           ${isFriend ? '<span class="sr-friend-badge">★ 好友</span>' : ''}
         </div>
@@ -5672,7 +5428,7 @@ function closePlanetInterior() {
     document.getElementById('top-logo').style.display = 'none';
     const display = document.getElementById('galaxy-name-display');
     if (display) display.style.display = '';
-    const dist = Math.max(12, planetMeshes.length * 0.8);
+    const dist = Math.max(12, starMeshes.length * 0.8);
     animateCameraTo(new THREE.Vector3(0, dist * 0.3, dist), new THREE.Vector3(0, 0, 0), 0.5, null);
   } else {
     const dist = Math.max(25, mockUsers.length * 0.5);
@@ -6064,7 +5820,7 @@ function onPlanetClick(event) {
   mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
 
   raycaster.setFromCamera(mouse, camera);
-  const intersects = raycaster.intersectObjects(planetMeshes);
+  const intersects = raycaster.intersectObjects(starMeshes);
 
   if (intersects.length > 0) {
     const group = findPlanetGroup(intersects[0].object);
@@ -6102,7 +5858,7 @@ function onPlanetHover(event) {
   mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
 
   raycaster.setFromCamera(mouse, camera);
-  const intersects = raycaster.intersectObjects(planetMeshes);
+  const intersects = raycaster.intersectObjects(starMeshes);
 
   if (intersects.length > 0) {
     const group = findPlanetGroup(intersects[0].object);
@@ -6314,7 +6070,7 @@ scene.add(stars);
 // Raycaster for planet interaction
 const raycaster = new THREE.Raycaster();
 const mouse = new THREE.Vector2();
-const planetMeshes = [];
+const starMeshes = [];
 const planetDataMap = new Map();
 
 // Orbit controls (global view)
@@ -6409,23 +6165,44 @@ function animate() {
     }
   }
 
-  // Planet-specific animations
-  for (const [planetNode, animData] of planetAnimData) {
-    const planetMesh = planetNode.userData?.planetMesh;
-    if (!planetMesh) continue;
+  // Star-specific animations
+  for (const [starNode, animData] of starAnimData) {
+    const starMesh = starNode.userData?.starMesh;
+    if (!starMesh) continue;
 
-    // All planets rotate
-    planetMesh.rotation.y += animData.rotSpeed * dt;
+    // All stars rotate
+    starMesh.rotation.y += animData.rotSpeed * dt;
 
-    // Type-specific animations
-    if (animData.type === 'lava') {
-      // Lava emissive pulsing
-      const lavaMat = planetNode.userData?.lavaMat;
-      if (lavaMat) {
-        const pulse = 0.9 + 0.3 * Math.sin(elapsed * 2.5 + animData.lavaPhase)
-                          * Math.cos(elapsed * 1.7 + animData.lavaPhase);
-        lavaMat.emissiveIntensity = pulse;
+    // Update shader time uniform
+    const starMat = starNode.userData?.starMat;
+    if (starMat && starMat.uniforms) {
+      starMat.uniforms.uTime.value = elapsed;
+      starMat.uniforms.uFlareIntensity.value *= 0.95; // decay
+    }
+
+    // Type-specific stellar animations
+    if (animData.type === 'm_type') {
+      // M-type red dwarf: random intense flares
+      if (starMat && starMat.uniforms) {
+        const flareRand = Math.sin(elapsed * 3.7 + animData.pulsePhase) * 0.5 + 0.5;
+        const flareTrigger = Math.sin(elapsed * 0.73 + animData.pulsePhase + 2.1) * 0.5 + 0.5;
+        if (flareTrigger > 0.90) {
+          starMat.uniforms.uFlareIntensity.value = Math.min(1.0, starMat.uniforms.uFlareIntensity.value + flareRand * 0.7);
+        }
       }
+    }
+    if (animData.type === 'a_type') {
+      // A-type blue-white: subtle rapid shimmer
+      if (starMat && starMat.uniforms) {
+        const shimmer = Math.max(0.0, Math.sin(elapsed * 5.2 + animData.pulsePhase) * 0.05);
+        starMat.uniforms.uFlareIntensity.value = Math.max(starMat.uniforms.uFlareIntensity.value, shimmer);
+      }
+    }
+
+    // Update corona view position
+    const corona = starNode.children.find(c => c.name === 'corona');
+    if (corona && corona.material.uniforms) {
+      corona.material.uniforms.uViewPos.value.copy(camera.position);
     }
   }
 
